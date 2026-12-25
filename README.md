@@ -151,7 +151,7 @@ Positional arguments are directories or `.swift` files to scan.
 | 1    | one or more findings (each printed with chain to the cause)  |
 | 64   | usage error (missing args, `--help`)                         |
 | 66   | path doesn't exist (positional arg or index store)           |
-| 70   | failed to load `libIndexStore.dylib` or open the index store |
+| 70   | failed to load `libIndexStore.dylib`, open the index store, or make or delete the database folder |
 
 ## Installation
 

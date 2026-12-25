@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.1
+
+The tool deletes the IndexStoreDB database folder that it makes in the temp
+folder, before it exits. It exits 70 when it cannot delete the folder.
+
 ## v0.4.0
 
 Widen the resolver so more real preview/scene environment shapes are
