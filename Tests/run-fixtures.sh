@@ -19,6 +19,10 @@
 #     its transitive wrapper, type-annotated IIFE local, function-return
 #     type, .environmentObject provision, generic wrapper) — none may
 #     raise a finding.
+#   - A path that does not exist: exit 66, after the tool has made its
+#     database folder.
+#
+# Each of these runs must leave no database folder in the temp folder.
 
 set -euo pipefail
 
@@ -43,16 +47,42 @@ assert_contains() {
     fi
 }
 
+# The tool makes its database folder under NSTemporaryDirectory(), which is the
+# user's temp folder whatever TMPDIR says.
+temp_dir="$(getconf DARWIN_USER_TEMP_DIR)"
+
+database_folders() {
+    find "$temp_dir" -maxdepth 1 -name 'swiftui-environment-audit-*' | sort
+}
+
+# Audits `source`, writes the output to `output`, and fails unless the run exits
+# with `expected_exit` and leaves no new database folder.
+run_audit() {
+    local expected_exit="$1"
+    local source="$2"
+    local output="$3"
+    local before after left actual_exit
+
+    before="$(database_folders)"
+    set +e
+    "$binary" --index-store-path "$idx" "$source" > "$output" 2>&1
+    actual_exit=$?
+    set -e
+    cat "$output"
+    if [[ $actual_exit -ne $expected_exit ]]; then
+        echo "FAIL: expected exit $expected_exit, got $actual_exit" >&2
+        exit 1
+    fi
+    after="$(database_folders)"
+    left="$(comm -13 <(echo "$before") <(echo "$after"))"
+    if [[ -n "$left" ]]; then
+        echo "FAIL: the run left a database folder: $left" >&2
+        exit 1
+    fi
+}
+
 echo "=== Failing fixture (expect exit 1, MyState + \\.analytics findings) ==="
-set +e
-"$binary" --index-store-path "$idx" Sources/Failing > /tmp/audit-failing.txt 2>&1
-failing_exit=$?
-set -e
-cat /tmp/audit-failing.txt
-if [[ $failing_exit -ne 1 ]]; then
-    echo "FAIL: expected exit 1, got $failing_exit" >&2
-    exit 1
-fi
+run_audit 1 Sources/Failing /tmp/audit-failing.txt
 assert_contains "is missing MyState" /tmp/audit-failing.txt
 assert_contains "is missing \.analytics" /tmp/audit-failing.txt
 assert_contains "chain: SettingsRoot → Inner" /tmp/audit-failing.txt
@@ -80,15 +110,7 @@ fi
 
 echo
 echo "=== Passing fixture (expect exit 0; \\.uiTheme is opt-out) ==="
-set +e
-"$binary" --index-store-path "$idx" Sources/Passing > /tmp/audit-passing.txt 2>&1
-passing_exit=$?
-set -e
-cat /tmp/audit-passing.txt
-if [[ $passing_exit -ne 0 ]]; then
-    echo "FAIL: expected exit 0, got $passing_exit" >&2
-    exit 1
-fi
+run_audit 0 Sources/Passing /tmp/audit-passing.txt
 assert_contains "No missing-environment findings" /tmp/audit-passing.txt
 # Exit 0 already proves none of the enhancement previews raised a finding.
 # These assert the resolutions actually happened (not that the requirements
@@ -112,6 +134,11 @@ assert_contains "BoxedStore() → BoxedStore" /tmp/audit-passing.txt
 # surfaces SpecInner (it's not a nested call here), and its store resolves.
 assert_contains "preview: 'Spelled generic specialization'" /tmp/audit-passing.txt
 assert_contains "SpecStore() → SpecStore" /tmp/audit-passing.txt
+
+echo
+echo "=== Missing path (expect exit 66) ==="
+run_audit 66 Sources/Missing /tmp/audit-missing.txt
+assert_contains "path does not exist: Sources/Missing" /tmp/audit-missing.txt
 
 echo
 echo "All fixtures passed."
